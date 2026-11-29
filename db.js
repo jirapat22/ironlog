@@ -358,6 +358,7 @@ function init() {
 
   migrateMultiUser();
   seed();
+  seedHomeProgramForExistingProfiles();   // one-time: give existing profiles the Home (1 Dumbbell) program
   recalcAllCalories();
   recalcActivityCalories();
 }
@@ -2095,6 +2096,30 @@ const CANONICAL_PROGRAMS = [
         ]
       }
     ]
+  },
+  // Home workout with a single dumbbell + bodyweight (Pat 29/11/2026). The weight is fixed (one 5 kg
+  // dumbbell), so progress by ADDING REPS, not weight: higher rep targets, and the app pre-fills last
+  // session so each time you just beat your last reps. Every exercise is one he can do at home with one
+  // dumbbell or no equipment. Pat can edit this day in the app like any other program.
+  {
+    name: 'Home (1 Dumbbell)',
+    description: 'Full body at home with one dumbbell + bodyweight · fixed weight, so progress by adding reps',
+    days: [
+      {
+        label: 'Full Body — Home',
+        exercises: [
+          ['Goblet Squat',              3, 15, 90],
+          ['Reverse Lunge',             3, 12, 90],
+          ['One-Arm Dumbbell Row',      3, 12, 75],
+          ['Push-Up',                   3, 12, 75],
+          ['Arnold Press',              3, 12, 75],
+          ['Lateral Raise',             3, 15, 60],
+          ['Dumbbell Curl',             3, 12, 60],
+          ['Overhead Tricep Extension', 3, 12, 60],
+          ['Russian Twist',             3, 20, 45]
+        ]
+      }
+    ]
   }
 ];
 
@@ -2103,8 +2128,12 @@ const CANONICAL_PROGRAMS = [
 // Skips any program the profile already has by name, so it's safe to re-run.
 // Runs in the caller's transaction (accounts.createProfile already wraps the
 // whole creation in one), so it does not open its own.
-function seedDefaultPrograms(profileId) {
+// Add ONE canonical program to a profile, unless the profile already has a program of that name (so it is
+// safe to re-run, and it never resurrects a DIFFERENT program the user deleted). Shared by first-time seeding
+// and the one-time Home-program backfill below.
+function insertProgramForProfile(profileId, program) {
   const findProgram = db.prepare('SELECT id FROM programs WHERE profile_id = ? AND name = ?');
+  if (findProgram.get(profileId, program.name)) return;
   const insertProgram = db.prepare('INSERT INTO programs (profile_id, name, description) VALUES (?, ?, ?)');
   const insertDay = db.prepare(
     'INSERT INTO program_days (program_id, day_label, day_order) VALUES (?, ?, ?)'
@@ -2113,22 +2142,37 @@ function seedDefaultPrograms(profileId) {
     'INSERT INTO program_day_exercises (program_day_id, exercise_id, target_sets, target_reps, order_index, rest_seconds) VALUES (?, ?, ?, ?, ?, ?)'
   );
   const findEx = db.prepare('SELECT id FROM exercises WHERE name = ?');
-
-  for (const program of CANONICAL_PROGRAMS) {
-    if (findProgram.get(profileId, program.name)) continue;
-    const programId = Number(
-      insertProgram.run(profileId, program.name, program.description).lastInsertRowid
-    );
-    program.days.forEach((day, dayIdx) => {
-      const dayId = Number(
-        insertDay.run(programId, day.label, dayIdx + 1).lastInsertRowid
-      );
-      day.exercises.forEach(([name, sets, reps, rest = null], i) => {
-        const ex = findEx.get(name);
-        if (ex) insertDayEx.run(dayId, ex.id, sets, reps, i, rest);
-      });
+  const programId = Number(
+    insertProgram.run(profileId, program.name, program.description).lastInsertRowid
+  );
+  program.days.forEach((day, dayIdx) => {
+    const dayId = Number(insertDay.run(programId, day.label, dayIdx + 1).lastInsertRowid);
+    day.exercises.forEach(([name, sets, reps, rest = null], i) => {
+      const ex = findEx.get(name);
+      if (ex) insertDayEx.run(dayId, ex.id, sets, reps, i, rest);
     });
-  }
+  });
+}
+
+function seedDefaultPrograms(profileId) {
+  for (const program of CANONICAL_PROGRAMS) insertProgramForProfile(profileId, program);
+}
+
+// One-time: give every EXISTING profile the new Home program (Pat 29/11/2026). New profiles get it via
+// seedDefaultPrograms at creation; this covers profiles that already existed before it was added. Guarded by
+// a meta flag so it runs once: if Pat later deletes the Home day, it does not come back. Adds ONLY the Home
+// program (not the whole canonical set), so a profile that deleted PPL etc. does not get them resurrected.
+function seedHomeProgramForExistingProfiles() {
+  const FLAG = 'home_program_v1_seeded';
+  if (getMeta(FLAG)) return;
+  const home = CANONICAL_PROGRAMS.find((p) => p.name === 'Home (1 Dumbbell)');
+  if (!home) return;
+  tx(() => {
+    for (const p of db.prepare('SELECT id FROM profiles').all()) {
+      insertProgramForProfile(p.id, home);
+    }
+    setMeta(FLAG, '1');
+  });
 }
 
 module.exports = {
