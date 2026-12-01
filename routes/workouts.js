@@ -1,5 +1,5 @@
 const express = require('express');
-const { db, tx, effectiveVolumeLoadKgSql } = require('../db');
+const { db, tx, effectiveVolumeLoadKgSql, programDayIsHome } = require('../db');
 const { recomputePrsForExercise } = require('../pr');
 const { caloriesFromSets, activityCalories } = require('../calories');
 const { assertInvariant } = require('../lib/bugReports');
@@ -577,10 +577,18 @@ router.post('/last-by-exercise', (req, res) => {
     ? [...new Set(req.body.exercise_ids.map(Number).filter(Number.isFinite))]
     : [];
   const out = {};
+  // Home-to-home / gym-to-gym (Pat 01/12/2026): the "last time" numbers for an
+  // exercise come from the last session of the SAME context as the current
+  // workout. The client passes the current workout's program_day_id; a home
+  // program day only looks back at home sessions, a gym/freeform one only at
+  // gym sessions, so a light home set never prefills from a heavy gym set.
+  const isHome = programDayIsHome(Number(req.body?.program_day_id) || null);
   const findLast = db.prepare(
     `SELECT w.id FROM workouts w
        JOIN sets s ON s.workout_id = w.id AND s.exercise_id = ? AND s.profile_id = ?
-      WHERE w.profile_id = ? AND w.finished_at IS NOT NULL
+       LEFT JOIN program_days pd ON pd.id = w.program_day_id
+       LEFT JOIN programs p ON p.id = pd.program_id
+      WHERE w.profile_id = ? AND w.finished_at IS NOT NULL AND COALESCE(p.is_home, 0) = ?
       ORDER BY w.finished_at DESC LIMIT 1`
   );
   const getSets = db.prepare(
@@ -590,7 +598,7 @@ router.post('/last-by-exercise', (req, res) => {
       ORDER BY s.set_number`
   );
   for (const exId of ids) {
-    const w = findLast.get(exId, req.profileId, req.profileId);
+    const w = findLast.get(exId, req.profileId, req.profileId, isHome);
     out[exId] = w ? getSets.all(w.id, exId) : [];
   }
   res.json(out);

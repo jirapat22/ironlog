@@ -897,7 +897,7 @@ async function renderWorkout(retriedAfterMissing = false) {
     workoutState.lastByExercise = {};
     try {
       const exIds = workoutState.programDay.exercises.map((e) => e.exercise_id);
-      if (exIds.length) workoutState.lastByExercise = await API.lastByExercise(exIds);
+      if (exIds.length) workoutState.lastByExercise = await API.lastByExercise(exIds, workout.program_day_id || null);
     } catch { /* optional enhancement — fall back to no prefill */ }
 
     localStorage.setItem(LS.activeWorkoutStart, workout.started_at);

@@ -350,7 +350,12 @@ function init() {
     // 6.0 MET "unknown" and an "Activity" label; the label column keeps the
     // session a 'sport' (7.0, correctly) while still reading as Squash.
     // NULL on every existing row and on every type that needs no label.
-    ['workouts', 'activity_label TEXT']
+    ['workouts', 'activity_label TEXT'],
+    // Marks a program as a "home" program (the Home (1 Dumbbell) one). Used so
+    // "last time" comparisons stay within the same context: a light home set is
+    // compared to the last HOME session of that exercise, a gym set to the last
+    // GYM session, instead of mixing the two (Pat 01/12/2026). Default 0 = gym.
+    ['programs', 'is_home INTEGER NOT NULL DEFAULT 0']
   ]) {
     const column = def.split(' ')[0];
     if (!columnExists(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
@@ -359,6 +364,12 @@ function init() {
   migrateMultiUser();
   seed();
   seedHomeProgramForExistingProfiles();   // one-time: give existing profiles the Home (1 Dumbbell) program
+  // Flag the Home program as a home-context program, so "last time" comparisons
+  // stay home-to-home / gym-to-gym. Idempotent (sets to 1 every boot): new Home
+  // programs are already flagged at insert time, this catches ones created
+  // before the is_home column existed. Matched by name (a renamed Home program
+  // would miss, which is acceptable).
+  db.exec("UPDATE programs SET is_home = 1 WHERE name = 'Home (1 Dumbbell)' AND is_home = 0");
   recalcAllCalories();
   recalcActivityCalories();
 }
@@ -2103,6 +2114,7 @@ const CANONICAL_PROGRAMS = [
   // dumbbell or no equipment. Pat can edit this day in the app like any other program.
   {
     name: 'Home (1 Dumbbell)',
+    is_home: true,   // home-context program: "last time" comparisons stay home-to-home, not vs gym sets
     description: 'Full body at home with one dumbbell + bodyweight · fixed weight, so progress by adding reps',
     days: [
       {
@@ -2134,7 +2146,7 @@ const CANONICAL_PROGRAMS = [
 function insertProgramForProfile(profileId, program) {
   const findProgram = db.prepare('SELECT id FROM programs WHERE profile_id = ? AND name = ?');
   if (findProgram.get(profileId, program.name)) return;
-  const insertProgram = db.prepare('INSERT INTO programs (profile_id, name, description) VALUES (?, ?, ?)');
+  const insertProgram = db.prepare('INSERT INTO programs (profile_id, name, description, is_home) VALUES (?, ?, ?, ?)');
   const insertDay = db.prepare(
     'INSERT INTO program_days (program_id, day_label, day_order) VALUES (?, ?, ?)'
   );
@@ -2143,7 +2155,7 @@ function insertProgramForProfile(profileId, program) {
   );
   const findEx = db.prepare('SELECT id FROM exercises WHERE name = ?');
   const programId = Number(
-    insertProgram.run(profileId, program.name, program.description).lastInsertRowid
+    insertProgram.run(profileId, program.name, program.description, program.is_home ? 1 : 0).lastInsertRowid
   );
   program.days.forEach((day, dayIdx) => {
     const dayId = Number(insertDay.run(programId, day.label, dayIdx + 1).lastInsertRowid);
@@ -2175,7 +2187,22 @@ function seedHomeProgramForExistingProfiles() {
   });
 }
 
+// Is this program day part of a "home" program? Drives the home-to-home /
+// gym-to-gym split for "last time" comparisons. A null/unknown day (a freeform
+// quick workout with no program day) counts as gym (0), so quick sessions
+// compare against the gym history as they always did. Returns 0 or 1.
+function programDayIsHome(programDayId) {
+  if (!programDayId) return 0;
+  const row = db.prepare(
+    `SELECT COALESCE(p.is_home, 0) AS is_home
+       FROM program_days pd JOIN programs p ON p.id = pd.program_id
+      WHERE pd.id = ?`
+  ).get(programDayId);
+  return row ? row.is_home : 0;
+}
+
 module.exports = {
   db, init, tx, getMeta, setMeta, tableExists, columnExists, seedDefaultPrograms, REGION_TO_GROUP,
-  MUSCLE_GROUPS, effectiveLoadKgSql, effectiveVolumeLoadKgSql, mergeExercises, moveExerciseSessions
+  MUSCLE_GROUPS, effectiveLoadKgSql, effectiveVolumeLoadKgSql, mergeExercises, moveExerciseSessions,
+  programDayIsHome
 };

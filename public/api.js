@@ -125,7 +125,9 @@ const API = {
     api(`/api/programs/${programId}/days/${dayId}/exercises/${pdeId}/superset`, { method: 'PATCH', body: { pair_with: pairWith } }),
   lastWorkout: (programDayId) => api(`/api/workouts/last/${programDayId}`),
   lastByDay: (programDayIds) => api('/api/workouts/last-by-day', { method: 'POST', body: { program_day_ids: programDayIds } }),
-  lastByExercise: (exerciseIds) => api('/api/workouts/last-by-exercise', { method: 'POST', body: { exercise_ids: exerciseIds } }),
+  // program_day_id lets the server keep "last time" in the same context: a home
+  // program day looks back only at home sessions, a gym/freeform one only at gym.
+  lastByExercise: (exerciseIds, programDayId = null) => api('/api/workouts/last-by-exercise', { method: 'POST', body: { exercise_ids: exerciseIds, program_day_id: programDayId } }),
   removeWorkoutExercise: (workoutId, exerciseId) => api(`/api/workouts/${workoutId}/exercises/${exerciseId}`, { method: 'DELETE' }),
   recentWorkouts: (programDayId, n = 3) => api(`/api/workouts/recent/${programDayId}?n=${n}`),
   muscleFrequency: () => api('/api/muscle-frequency'),
