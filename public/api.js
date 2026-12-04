@@ -62,6 +62,9 @@ async function api(path, opts = {}, isRetry = false) {
       reportApiError(path, method, res.status, message);
       const thrown = new Error(message);
       thrown.reported = true;
+      // A machine-readable reason, when the server gives one (e.g.
+      // 'workout_idle_closed'), so callers can react without matching text.
+      if (err.code) thrown.code = err.code;
       throw thrown;
     }
     // sw.js tags a response it served from its own cache because the network

@@ -7,6 +7,7 @@ const { REGION_TO_GROUP } = require('../db');
 const { computeImprovedFlagsBatch, personalRecordSetIds } = require('../lib/improved');
 const { cleanActivityFields } = require('../lib/activityFields');
 const polar = require('../lib/polar');
+const { closeIdleWorkouts } = require('../lib/idleWorkout');
 
 const router = express.Router();
 
@@ -174,6 +175,9 @@ router.post('/', (req, res) => {
 // closed/deleted by sweepStaleWorkouts() on boot; this guard covers the ones
 // abandoned since the last restart.
 router.get('/active', (req, res) => {
+  // A workout idle 4h+ after its last set is over: close it at that set
+  // first, so it isn't offered back for resuming (lib/idleWorkout.js).
+  closeIdleWorkouts(db, req.profileId);
   const row = db.prepare(
     `SELECT * FROM workouts
      WHERE profile_id = ? AND finished_at IS NULL AND (kind IS NULL OR kind != 'activity')
@@ -760,6 +764,10 @@ router.delete('/:id/exercises/:exerciseId', (req, res) => {
 
 router.get('/:id', (req, res) => {
   const id = Number(req.params.id);
+  // Reopening the app the next morning fetches the stored workout here. If
+  // it sat idle 4h+ after its last set, close it at that set now, so the
+  // client sees finished_at and moves on instead of resuming it.
+  closeIdleWorkouts(db, req.profileId, { workoutId: id });
   const row = db.prepare('SELECT * FROM workouts WHERE id = ? AND profile_id = ?').get(id, req.profileId);
   if (!row) return res.status(404).json({ error: 'workout not found' });
 

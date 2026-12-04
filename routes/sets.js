@@ -3,6 +3,7 @@ const { db, effectiveVolumeLoadKgSql } = require('../db');
 const { recomputePrsForExercise } = require('../pr');
 const { MAX_WEIGHT, MAX_REPS, MAX_SET_NUMBER, isValidUnit, validateSetNumerics } = require('../lib/setBounds');
 const { computeImprovedFlags } = require('../lib/improved');
+const { closeIdleWorkouts } = require('../lib/idleWorkout');
 const { findSuspiciousSets, findUnitOutliers } = require('../lib/mislog');
 
 const router = express.Router();
@@ -175,6 +176,19 @@ router.post('/', (req, res) => {
     .prepare('SELECT id, bw_kg, started_at, is_backdated FROM workouts WHERE id = ? AND profile_id = ?')
     .get(workout_id, req.profileId);
   if (!workout) return res.status(404).json({ error: 'workout not found' });
+
+  // Idle guard (lib/idleWorkout.js): if this workout was still open 4h+ after
+  // its last set, it is closed at that set and THIS set is refused, so a set
+  // logged the next morning can't stretch yesterday's session to 14 hours
+  // (the real 30/11 bug). The client reloads and starts a fresh workout.
+  // Only a workout closed by this very request is refused: History's
+  // "add set" to an already-finished workout keeps working.
+  if (closeIdleWorkouts(db, req.profileId, { workoutId: workout.id }).length) {
+    return res.status(409).json({
+      error: 'That workout was idle for 4+ hours, so it was finished at its last set. Start a new workout to log this.',
+      code: 'workout_idle_closed'
+    });
+  }
 
   // logged_at drives every "which day did I train" question there is — weekly
   // volume buckets, muscle coverage, the overload chart's per-session points,

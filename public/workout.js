@@ -2753,6 +2753,12 @@ async function confirmSet(row) {
         workoutState?.programDay?.exercises?.find((x) => x.exercise_id === logPayload.exercise_id)?.rest_seconds ?? undefined
       );
       toast('No signal — set saved on this phone, will sync');
+    } else if (err.code === 'workout_idle_closed') {
+      // The server closed this workout (idle 4h+ after its last set). Say so,
+      // then re-render: the workout now has finished_at, so the view drops it
+      // and shows the start screen for a fresh session.
+      toast(humanError(err));
+      renderWorkout();
     } else {
       toast(humanError(err));
     }
