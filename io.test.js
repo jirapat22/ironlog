@@ -76,3 +76,16 @@ test('bad input is refused, and the week count is capped', async () => {
   assert.strictEqual((await get('/api/io/coach?to=someday')).status, 400);
   assert.strictEqual((await get('/api/io/coach?weeks=500&to=2026-10-29T11:00:00Z')).body.weeks.length, 12);
 });
+
+test("polar daily rows use the NZ day: this morning's sleep is in when `to` is now", async () => {
+  // 7am NZ on 05/12 is still 04/12 in UTC. Sleep for the night of 04->05/12 is dated 05/12 by Polar.
+  db.prepare("INSERT INTO polar_daily (profile_id, date, sleep_score) VALUES (?, '2026-12-05', 80)").run(pat);
+  const { status, body } = await get('/api/io/coach?weeks=1&to=2026-12-04T18:00:00Z');
+  assert.strictEqual(status, 200);
+  assert.ok(body.polar.daily.some((d) => d.date === '2026-12-05'), 'today (NZ) is included');
+  // An exclusive end on NZ midnight (06/12 00:00 NZ = 05/12 11:00Z) still ends on 05/12, not 06/12.
+  db.prepare("INSERT INTO polar_daily (profile_id, date, sleep_score) VALUES (?, '2026-12-06', 70)").run(pat);
+  const end = await get('/api/io/coach?weeks=1&to=2026-12-05T11:00:00Z');
+  const days = end.body.polar.daily.map((d) => d.date);
+  assert.ok(days.includes('2026-12-05') && !days.includes('2026-12-06'));
+});

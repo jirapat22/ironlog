@@ -12,6 +12,7 @@ const crypto = require('crypto');
 const express = require('express');
 const { db } = require('../db');
 const { weeklySummary } = require('../lib/weekly');
+const { nzYmd } = require('../lib/nzDate');
 const { buildProfilePayload } = require('./plated');
 
 const router = express.Router();
@@ -71,7 +72,9 @@ router.get('/coach', (req, res) => {
         .map((s) => ({ ...s, zones: s.zones ? JSON.parse(s.zones) : [] })),
       daily: db.prepare(
         'SELECT * FROM polar_daily WHERE profile_id = ? AND date >= ? AND date <= ? ORDER BY date'
-      ).all(req.profileId, polarSince.toISOString().slice(0, 10), to.toISOString().slice(0, 10))
+      // polar_daily.date is Polar's own (NZ) calendar day, so pick the NZ days: the UTC day
+      // dropped last night's sleep every morning when `to` was "now". to - 1 ms because `to` is exclusive.
+      ).all(req.profileId, nzYmd(polarSince.getTime()), nzYmd(to.getTime() - 1))
         .map(({ profile_id, ...d }) => d)
     };
     res.json({ weeks: summaries, bodyweights, profile, polar });
