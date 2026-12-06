@@ -1,5 +1,8 @@
 const express = require('express');
 const { db } = require('../db');
+// Export dates use the NZ calendar day: the server runs in UTC, so a morning
+// export used to be named after yesterday.
+const { nzYmd } = require('../lib/nzDate');
 
 const router = express.Router();
 
@@ -100,7 +103,7 @@ function readableWorkouts(profileId) {
 function renderText(workouts) {
   const lines = [
     'IRONLOG — TRAINING LOG',
-    `Exported ${new Date().toISOString().slice(0, 10)}`,
+    `Exported ${nzYmd()}`,
     ''
   ];
 
@@ -200,7 +203,7 @@ function renderHtml(workouts) {
 </head>
 <body>
   <h1>IronLog &mdash; Training Log</h1>
-  <div class="subtitle">Exported ${new Date().toISOString().slice(0, 10)}</div>
+  <div class="subtitle">Exported ${nzYmd()}</div>
   <div class="print-hint">Tip: use your browser's Print (Ctrl/Cmd+P) and choose &ldquo;Save as PDF&rdquo; to share this.</div>
   ${sections || '<p>(no workouts logged yet)</p>'}
 </body>
@@ -218,7 +221,7 @@ router.get('/readable', (req, res) => {
   res.setHeader('Content-Type', 'text/plain; charset=utf-8');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="ironlog-training-log-${new Date().toISOString().slice(0, 10)}.txt"`
+    `attachment; filename="ironlog-training-log-${nzYmd()}.txt"`
   );
   // A UTF-8 BOM — without it, Windows text editors (Notepad included) can
   // silently fall back to the system ANSI codepage instead of UTF-8, mangling
@@ -322,7 +325,7 @@ router.get('/', (req, res) => {
   res.setHeader('Content-Type', 'application/json');
   res.setHeader(
     'Content-Disposition',
-    `attachment; filename="ironlog-backup-${new Date().toISOString().slice(0, 10)}.json"`
+    `attachment; filename="ironlog-backup-${nzYmd()}.json"`
   );
   res.json(payload);
 });
