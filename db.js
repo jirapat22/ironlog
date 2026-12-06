@@ -309,6 +309,11 @@ function init() {
     ['program_day_exercises', 'rest_seconds INTEGER'],
     ['exercises', "equipment TEXT NOT NULL DEFAULT 'barbell'"],
     ['sets', 'rir INTEGER'],
+    // Drop sets (Pat 06/12/2026): a drop row points at the set it continues
+    // (the heavier one just before it). NULL = an ordinary set. A drop adds to
+    // volume, but never counts as a PR, a set toward the target, or the
+    // "last time" reference, so every best/count query adds drop_of IS NULL.
+    ['sets', 'drop_of INTEGER'],
     // Superset pairing: NULL by default (no pairing). Always mutual when set
     // — A.superset_with = B.id implies B.superset_with = A.id — maintained
     // by the dedicated pairing endpoint below, never by the plain PATCH.

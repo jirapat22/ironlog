@@ -5102,3 +5102,52 @@ body.keyboard-open .update-banner {
     padding: 0 max(32px, calc((100% - 1200px) / 2)) 32px;
   }
 }
+
+/* ---------- Drop sets (Pat 06/12/2026) ----------
+   A small block under a logged set: logged drops, then a "↓ Drop set" link or
+   the mini editor. Indented and quieter than a real set row so it reads as
+   "part of the set above", not an extra set. */
+.drop-block {
+  padding: 0 0 6px 29px;          /* 22px number column + 7px gap = lines up with the inputs */
+}
+.drop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+.drop-row__label { color: var(--accent); font-weight: 600; white-space: nowrap; }
+.drop-row__val { color: var(--text); flex: 1; }
+.drop-row__unit { white-space: nowrap; }
+.drop-row__in {
+  width: 64px;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 16px;                /* 16px+ stops iPhone zooming in on focus */
+}
+.drop-row__save,
+.drop-row__x {
+  min-width: 36px;
+  min-height: 36px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 16px;
+}
+.drop-row__save { background: var(--accent); color: #fff; }
+.drop-row__x { background: transparent; color: var(--text-dim); margin-left: auto; }
+.drop-row--edit .drop-row__x { margin-left: 0; }
+.drop-add {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  font-size: 13px;
+  padding: 6px 0;
+  min-height: 32px;
+}
+/* History: a drop sits indented under its set */
+.history-ex__set--drop { padding-left: 22px; }
+.history-ex__set--drop .history-ex__set-n { color: var(--accent); }

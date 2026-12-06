@@ -1,5 +1,6 @@
 import { $, $$, LS, escapeHtml, haptic, primeAudio, toast, actionToast, fmtDuration, stepForExercise, pickMostRecentSets, skeletonBlocks, showPRFlash, e1RM, toKg, fromKg, effectiveLoadKg, pickRecentDay, fmtSetWeight, fmtReps, weightEquiv, improvedFromLastMsg, showSheet, hideSheet, ensureSheet, promptSheet, confirmSheet, confirmWeightModeFix, showBadgeDetail, enableDragReorder, PICKER_GROUP_ORDER, FEEL_OPTIONS, feelEmoji, REP_GOAL_DEFAULT_MIN, REP_GOAL_DEFAULT_MAX, renderNewExerciseForm, muscleTagHTML, pickerChipsHTML, setupPickerFilter, subMuscleShadeClass, exerciseSortHTML, sortExercisesBy, groupBySubMuscle, subGroupToggleHTML, coverageChipsHTML, COVERAGE_GOAL, daysAgo, humanAgo, humanError, formatDateShort, readRepRangeInputs, retryWithAdminCode, equipmentLabel } from './utils.js';
 import { API } from './api.js';
+import { isWorkingSet, dropPrefillWeight, dropChain, withoutSetAndDrops } from './drops.js';
 import { startRestCountdown, cancelRestCountdown, isRestActive, resumeRestCountdown, paintRest, refreshBadgeFromCalendar } from './audio.js';
 import { openBodyweightSheet } from './progress.js';
 
@@ -973,7 +974,8 @@ function renderWorkoutView() {
   );
 
   const loggedByExerciseSet = {};
-  for (const s of loggedSets) loggedByExerciseSet[`${s.exercise_id}-${s.set_number}`] = s;
+  // Drops share their parent's set_number, so skip them or they'd take over its row.
+  for (const s of loggedSets) if (!s.drop_of) loggedByExerciseSet[`${s.exercise_id}-${s.set_number}`] = s;
 
   const bodyHTML = programDay.exercises
     .map((ex) => exerciseCardHTML(ex, lastSetsForExercise(ex.exercise_id), loggedByExerciseSet))
@@ -1308,7 +1310,7 @@ function exerciseCardHTML(ex, lastSets, loggedBySet) {
   // following it across re-renders (the in-place cascade alone didn't survive
   // a re-render).
   const loggedThisEx = workoutState.loggedSets
-    .filter((s) => s.exercise_id === ex.exercise_id && !s.is_warmup)
+    .filter((s) => s.exercise_id === ex.exercise_id && isWorkingSet(s))
     .sort((a, b) => a.set_number - b.set_number);
   const lastLogged = loggedThisEx[loggedThisEx.length - 1];
 
@@ -1350,6 +1352,7 @@ function exerciseCardHTML(ex, lastSets, loggedBySet) {
 
     if (!logged && firstUnloggedSet === null) { firstUnloggedSet = i; nextSetW = w; nextSetU = u; }
     rows.push(setRowHTML(ex, i, { w, u, r, rir, note, repsR, repsL, logged, isNext: !logged && firstUnloggedSet === i, prevRepsR: prevSet?.reps_r, prevRepsL: prevSet?.reps_l, prevNote: prevExact?.notes }));
+    if (logged && !logged.is_warmup) rows.push(dropRowsHTML(ex, logged));
   }
 
   const trend = pastTrendFor(ex, lastSets);
@@ -1702,7 +1705,7 @@ function firstTimeHintHTML() {
 function pastTrendFor(ex, lastSets = []) {
   const flagged = new Set((workoutState?.suspicious || []).map((f) => f.set_id));
   const usable = (sets) => (sets || []).filter(
-    (s) => s.exercise_id === ex.exercise_id && !s.is_warmup && !flagged.has(s.id)
+    (s) => s.exercise_id === ex.exercise_id && isWorkingSet(s) && !flagged.has(s.id)
   );
 
   // Keyed by workout so the recency-picked session merges with the program
@@ -1746,7 +1749,7 @@ function recommendForNext(ex, lastSets) {
   // pre-filter them (e.g. the live progression hint) would otherwise let a
   // lighter warmup pollute "last: N sets @ weight" or even win bestSet
   // outright if it happened to tie the working weight.
-  lastSets = lastSets.filter((s) => !s.is_warmup);
+  lastSets = lastSets.filter(isWorkingSet);   // no warm-ups, no drops
   if (!lastSets.length) return null;
   // Double progression is keyed on the exercise's rep RANGE, not the slot's
   // single target: top the range on every set → add weight and drop back to
@@ -2240,6 +2243,26 @@ function wireWorkoutView() {
       renderWorkoutView();
       return;
     }
+    // ---- Drop sets (see dropRowsHTML) ----
+    const dropAdd = e.target.closest('[data-drop-add]');
+    if (dropAdd) {
+      openDropEditors.add(Number(dropAdd.dataset.dropAdd));
+      haptic(10);
+      const block = redrawDropBlock(dropAdd);
+      block?.querySelector('[data-drop-r]')?.focus();   // reps is what you change most
+      return;
+    }
+    const dropCancel = e.target.closest('[data-drop-cancel]');
+    if (dropCancel) {
+      openDropEditors.delete(Number(dropCancel.closest('[data-drop-parent]')?.dataset.dropParent));
+      redrawDropBlock(dropCancel);
+      return;
+    }
+    const dropSave = e.target.closest('[data-drop-save]');
+    if (dropSave) { saveDrop(dropSave.closest('[data-drop-parent]')); return; }
+    const dropDel = e.target.closest('[data-drop-del]');
+    if (dropDel) { deleteDrop(Number(dropDel.dataset.dropDel), dropDel); return; }
+
     const removeRow = e.target.closest('[data-remove-set-row]');
     if (removeRow) {
       const exId = Number(removeRow.dataset.removeSetRow);
@@ -2536,10 +2559,11 @@ function attachHoldRepeat(container) {
 // field — even to type the 70kg it had just recommended — because the check
 // behind that deletion was recomputing against a three-week-old session.
 function lastSetsForExercise(exId) {
+  // Drops never feed "last time" or the next suggestion (Pat 06/12).
   const fromDay = (workoutState?.last?.sets || [])
-    .filter((s) => s.exercise_id === exId)
+    .filter((s) => s.exercise_id === exId && !s.drop_of)
     .sort((a, b) => a.set_number - b.set_number);
-  return pickMostRecentSets(fromDay, workoutState?.lastByExercise?.[exId]);
+  return pickMostRecentSets(fromDay, workoutState?.lastByExercise?.[exId]).filter((s) => !s.drop_of);
 }
 
 // exerciseCardHTML suppresses the progression banner when the recommendation
@@ -2566,7 +2590,7 @@ function refreshProgressionHint(exId) {
     referenceU = nextRow.querySelector('[data-unit]')?.textContent.trim();
   } else {
     const loggedThisEx = workoutState.loggedSets
-      .filter((s) => s.exercise_id === exId && !s.is_warmup)
+      .filter((s) => s.exercise_id === exId && isWorkingSet(s))
       .sort((a, b) => a.set_number - b.set_number);
     const lastLogged = loggedThisEx[loggedThisEx.length - 1];
     referenceW = lastLogged?.weight;
@@ -2700,6 +2724,11 @@ async function confirmSet(row) {
       // line from scratch and only adds the form flag when it's missing, so
       // running it twice gives the same result as running it once.
       reconcileSetRowBadges(row, { ...res, weight, weight_unit: unit, reps, reps_r: repsR, reps_l: repsL, is_warmup: isWarmup ? 1 : 0 });
+      if (!isWarmup && res.id && !row.parentElement?.querySelector(`.drop-block[data-drop-parent-set="${res.id}"]`)) {
+        const exObj = workoutState.programDay.exercises.find((x) => x.exercise_id === Number(row.dataset.ex));
+        const parentSet = workoutState.loggedSets.find((s) => s.id === res.id);
+        if (exObj && parentSet) row.insertAdjacentHTML('afterend', dropRowsHTML(exObj, parentSet));
+      }
       if (res.is_new_pr) showPRFlash();
       // Superset partner still owes this same set number? Skip the rest
       // timer — the card explicitly says "go straight into it, rest after
@@ -2711,7 +2740,7 @@ async function confirmSet(row) {
         ? workoutState.programDay.exercises.find((x) => x.id === ex.superset_with)
         : null;
       const partnerOwesThisSet = supersetPartnerEx && !workoutState.loggedSets.some(
-        (s) => s.exercise_id === supersetPartnerEx.exercise_id && s.set_number === setNumber && !!s.is_warmup === isWarmup
+        (s) => s.exercise_id === supersetPartnerEx.exercise_id && s.set_number === setNumber && !!s.is_warmup === isWarmup && !s.drop_of
       );
       if (!partnerOwesThisSet) startRestCountdown(ex?.rest_seconds ?? undefined);
       // Same gap again: setRowHTML always renders the swipe-to-delete
@@ -2900,6 +2929,107 @@ function seedDraftFromUnloggedSet(set) {
 // and surface a confusing error toast despite the delete having succeeded.
 const setsBeingDeleted = new Set();
 
+// ---------- Drop sets (Pat 06/12/2026) ----------
+// Under every logged working set sits a small "drop block": the drops already
+// logged off it ("↳ Drop 45 kg × 8"), then either a "↓ Drop set" button or,
+// once tapped, a mini editor pre-filled ~20% lighter. A drop starts no rest
+// timer and doesn't count toward the set target (public/drops.js has the rules).
+
+// Which sets currently have the drop editor open under them (by set id).
+const openDropEditors = new Set();
+
+function dropRowsHTML(ex, parent) {
+  const chain = dropChain(workoutState.loggedSets, parent.id);
+  const tail = chain.length ? chain[chain.length - 1] : parent;   // a new drop continues the last one
+  const wLabel = (w, u) => escapeHtml(fmtSetWeight(w, u, !!ex.is_bodyweight, !!ex.is_assisted));
+  const done = chain.map((d, i) => `
+    <div class="drop-row drop-row--done" data-drop-id="${d.id}">
+      <span class="drop-row__label">&#x21B3; Drop${chain.length > 1 ? ` ${i + 1}` : ''}</span>
+      <span class="drop-row__val">${wLabel(d.weight, d.weight_unit)} &times; ${Number(d.reps)}</span>
+      <button class="drop-row__x" data-drop-del="${d.id}" aria-label="Delete this drop">&times;</button>
+    </div>`).join('');
+  let tailHTML;
+  if (openDropEditors.has(tail.id)) {
+    const w = dropPrefillWeight(tail.weight, tail.weight_unit, ex);
+    tailHTML = `
+    <div class="drop-row drop-row--edit" data-drop-parent="${tail.id}">
+      <span class="drop-row__label">&#x21B3; Drop</span>
+      <input class="input drop-row__in" data-drop-w type="number" inputmode="decimal" step="any" min="0" value="${w}" aria-label="Drop weight">
+      <span class="drop-row__unit">${escapeHtml(tail.weight_unit)} &times;</span>
+      <input class="input drop-row__in" data-drop-r type="number" inputmode="numeric" min="1" step="1" value="${Number(tail.reps)}" aria-label="Drop reps">
+      <button class="drop-row__save" data-drop-save aria-label="Log this drop">&#x2713;</button>
+      <button class="drop-row__x" data-drop-cancel aria-label="Cancel">&times;</button>
+    </div>`;
+  } else {
+    tailHTML = `<button class="drop-add" data-drop-add="${tail.id}">&#x2193; ${chain.length ? 'Another drop' : 'Drop set'}</button>`;
+  }
+  return `<div class="drop-block" data-drop-parent-set="${parent.id}">${done}${tailHTML}</div>`;
+}
+
+// Rebuild just one drop block in place (no full re-render, so nothing else
+// on the screen jumps). Returns the new block element.
+function redrawDropBlock(el) {
+  const block = el.closest('.drop-block');
+  if (!block || !workoutState) return null;
+  const parent = workoutState.loggedSets.find((s) => s.id === Number(block.dataset.dropParentSet));
+  const ex = parent && workoutState.programDay.exercises.find((x) => x.exercise_id === parent.exercise_id);
+  if (!parent || !ex) { block.remove(); return null; }
+  const tmp = document.createElement('div');
+  tmp.innerHTML = dropRowsHTML(ex, parent);
+  const fresh = tmp.firstElementChild;
+  block.replaceWith(fresh);
+  return fresh;
+}
+
+async function saveDrop(editor) {
+  if (!editor || !workoutState || editor.dataset.saving) return;
+  const parentId = Number(editor.dataset.dropParent);
+  const parent = workoutState.loggedSets.find((s) => s.id === parentId);
+  if (!parent) return;
+  const weight = Number(editor.querySelector('[data-drop-w]')?.value);
+  const reps = Number(editor.querySelector('[data-drop-r]')?.value);
+  if (!Number.isFinite(weight) || weight < 0 || !Number.isInteger(reps) || reps <= 0) {
+    toast('Enter a weight and reps for the drop');
+    return;
+  }
+  editor.dataset.saving = '1';   // stops a double-tap logging it twice
+  try {
+    const res = await API.logSet({
+      workout_id: workoutState.workout.id,
+      exercise_id: parent.exercise_id,
+      set_number: parent.set_number,      // sits with its set; drop_of is what marks it
+      weight,
+      weight_unit: parent.weight_unit,
+      reps,
+      is_warmup: 0,
+      drop_of: parentId
+    });
+    if (!workoutState) return;
+    workoutState.loggedSets.push(res);
+    openDropEditors.delete(parentId);
+    haptic(20);
+    toast('Drop logged');
+    redrawDropBlock(editor);   // deliberately NO rest timer: a drop is continuous
+  } catch (err) {
+    delete editor.dataset.saving;
+    toast(humanError(err));
+  }
+}
+
+async function deleteDrop(id, el) {
+  if (!workoutState || !id || setsBeingDeleted.has(id)) return;
+  setsBeingDeleted.add(id);
+  try {
+    await API.deleteSet(id);   // the server also deletes any drop hanging off this one
+    if (!workoutState) return;
+    workoutState.loggedSets = withoutSetAndDrops(workoutState.loggedSets, id);
+    haptic(20);
+    toast('Drop deleted');
+    redrawDropBlock(el);
+  } catch (err) { toast(humanError(err)); }
+  finally { setsBeingDeleted.delete(id); }
+}
+
 async function undoLastSet(exId) {
   if (workoutEnding || !workoutState) return;
   const exSets = workoutState.loggedSets.filter((s) => s.exercise_id === exId);
@@ -2911,7 +3041,7 @@ async function undoLastSet(exId) {
     await API.deleteSet(lastSet.id);
     if (!workoutState) return;
     seedDraftFromUnloggedSet(lastSet);
-    workoutState.loggedSets = workoutState.loggedSets.filter((s) => s.id !== lastSet.id);
+    workoutState.loggedSets = withoutSetAndDrops(workoutState.loggedSets, lastSet.id);
     haptic(20);
     toast('Set undone');
     renderWorkoutView();
@@ -2932,9 +3062,10 @@ async function deleteLoggedSet(row) {
     // its RIR/note/per-side would blank out on the next full re-render even
     // though weight and reps come back.
     seedDraftFromUnloggedSet(deleted);
-    workoutState.loggedSets = workoutState.loggedSets.filter((s) => s.id !== id);
+    workoutState.loggedSets = withoutSetAndDrops(workoutState.loggedSets, id);
     if (workoutState.draft.pendingEdits) delete workoutState.draft.pendingEdits[id];
     saveDraft(workoutState.workout.id, workoutState.draft);
+    row.parentElement?.querySelector(`.drop-block[data-drop-parent-set="${id}"]`)?.remove();
     row.classList.remove('done', 'swiped');
     row.removeAttribute('data-set-id');
     delete row.dataset.justConfirmed;
@@ -3620,9 +3751,9 @@ async function finishWorkout() {
 
     // Build template data before clearing workoutState
     const templateExercises = workoutState.programDay.exercises
-      .filter((ex) => workoutState.loggedSets.some((s) => s.exercise_id === ex.exercise_id && !s.is_warmup))
+      .filter((ex) => workoutState.loggedSets.some((s) => s.exercise_id === ex.exercise_id && isWorkingSet(s)))
       .map((ex) => {
-        const logged = workoutState.loggedSets.filter((s) => s.exercise_id === ex.exercise_id && !s.is_warmup);
+        const logged = workoutState.loggedSets.filter((s) => s.exercise_id === ex.exercise_id && isWorkingSet(s));
         const lastSet = logged[logged.length - 1];
         return {
           exercise_id: ex.exercise_id,
@@ -3649,7 +3780,7 @@ async function finishWorkout() {
     const goingUp = [];
     const worthALook = [];
     for (const ex of workoutState.programDay.exercises) {
-      const logged = workoutState.loggedSets.filter((s) => s.exercise_id === ex.exercise_id && !s.is_warmup);
+      const logged = workoutState.loggedSets.filter((s) => s.exercise_id === ex.exercise_id && isWorkingSet(s));
       if (!logged.length) continue;
       const rec = recommendForNext(ex, logged);
       if (!rec) continue;

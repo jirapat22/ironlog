@@ -1,5 +1,5 @@
 const express = require('express');
-const { db, effectiveVolumeLoadKgSql } = require('../db');
+const { db, tx, effectiveVolumeLoadKgSql } = require('../db');
 const { recomputePrsForExercise } = require('../pr');
 const { MAX_WEIGHT, MAX_REPS, MAX_SET_NUMBER, isValidUnit, validateSetNumerics } = require('../lib/setBounds');
 const { computeImprovedFlags } = require('../lib/improved');
@@ -141,7 +141,8 @@ router.post('/', (req, res) => {
     rpe = null,
     rir = null,
     notes = null,
-    is_warmup = 0
+    is_warmup = 0,
+    drop_of = null
   } = req.body || {};
 
   if (!workout_id || !exercise_id || set_number == null || weight == null || reps == null) {
@@ -216,20 +217,36 @@ router.post('/', (req, res) => {
   // weight_mode later must not rewrite this set's meaning.
   const loadMultiplier = exercise.weight_mode === 'per_arm' ? 2 : 1;
 
+  // A drop set must continue a real set of the SAME exercise in the SAME
+  // workout, owned by this profile, or it could hang off anything.
+  let dropOf = null;
+  if (drop_of != null) {
+    const parent = db
+      .prepare('SELECT id, workout_id, exercise_id, is_warmup FROM sets WHERE id = ? AND profile_id = ?')
+      .get(Number(drop_of), req.profileId);
+    if (!parent || parent.workout_id !== Number(workout_id) || parent.exercise_id !== Number(exercise_id)) {
+      return res.status(400).json({ error: 'drop_of must be a set of the same exercise in this workout' });
+    }
+    if (parent.is_warmup) return res.status(400).json({ error: 'a warm-up set cannot have a drop set' });
+    dropOf = parent.id;
+  }
+  // Drops are never PRs or "improved" sets: same treatment as a warm-up there.
+  const notForRecords = is_warmup || dropOf != null;
+
   const info = db
     .prepare(
-      `INSERT INTO sets (profile_id, workout_id, exercise_id, set_number, weight, weight_unit, reps, reps_r, reps_l, rpe, rir, notes, is_warmup, load_multiplier, logged_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')))`
+      `INSERT INTO sets (profile_id, workout_id, exercise_id, set_number, weight, weight_unit, reps, reps_r, reps_l, rpe, rir, notes, is_warmup, load_multiplier, logged_at, drop_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime('now')), ?)`
     )
-    .run(req.profileId, workout_id, exercise_id, nSetNumber, nWeight, weight_unit, nReps, sides.repsR, sides.repsL, nRpe, nRir, notes, is_warmup ? 1 : 0, loadMultiplier, loggedAt);
+    .run(req.profileId, workout_id, exercise_id, nSetNumber, nWeight, weight_unit, nReps, sides.repsR, sides.repsL, nRpe, nRir, notes, is_warmup ? 1 : 0, loadMultiplier, loggedAt, dropOf);
 
   // Skip PR check for warmup sets — they don't count toward personal bests
-  const isNewPR = is_warmup ? false : checkAndUpdatePR(req.profileId, exercise_id, nWeight, weight_unit, nReps, info.lastInsertRowid, loadMultiplier);
+  const isNewPR = notForRecords ? false : checkAndUpdatePR(req.profileId, exercise_id, nWeight, weight_unit, nReps, info.lastInsertRowid, loadMultiplier);
   const row = db.prepare('SELECT * FROM sets WHERE id = ?').get(info.lastInsertRowid);
   // Durable (not client-computed): recomputed fresh on every read too, so it
   // survives a reload/backgrounding mid-workout instead of vanishing the
   // moment anything forces a re-fetch — see lib/improved.js.
-  const improved = is_warmup ? null : computeImprovedFlags(req.profileId, workout, exercise_id).get(info.lastInsertRowid) || null;
+  const improved = notForRecords ? null : computeImprovedFlags(req.profileId, workout, exercise_id).get(info.lastInsertRowid) || null;
   res.status(201).json({ ...row, is_new_pr: isNewPR, improved_from_last: improved });
 });
 
@@ -397,7 +414,17 @@ router.delete('/:id', (req, res) => {
   const id = Number(req.params.id);
   const existing = db.prepare('SELECT exercise_id FROM sets WHERE id = ? AND profile_id = ?').get(id, req.profileId);
   if (!existing) return res.status(404).json({ error: 'set not found' });
-  db.prepare('DELETE FROM sets WHERE id = ?').run(id);
+  // Deleting a set also deletes its drop chain (a drop of a drop of it...),
+  // otherwise those rows would be left pointing at nothing.
+  tx(() => {
+    let ids = [id];
+    while (ids.length) {
+      const next = ids.flatMap((pid) =>
+        db.prepare('SELECT id FROM sets WHERE drop_of = ? AND profile_id = ?').all(pid, req.profileId).map((r) => r.id));
+      for (const sid of ids) db.prepare('DELETE FROM sets WHERE id = ?').run(sid);
+      ids = next;
+    }
+  });
   recomputePrsForExercise(req.profileId, existing.exercise_id);
   res.json({ deleted: true });
 });

@@ -500,7 +500,8 @@ async function loadHistoryCardBody(card, { showSkeleton = true } = {}) {
       });
       grouped.get(s.exercise_id).sets.push(s);
     }
-    for (const g of grouped.values()) g.sets.sort((a, b) => a.set_number - b.set_number);
+    // A drop shares its set's number; the id tie-break keeps it right after that set.
+    for (const g of grouped.values()) g.sets.sort((a, b) => a.set_number - b.set_number || a.id - b.id);
 
     // Same status tags as the live workout hint (workout.js's classifyTrend),
     // computed server-side since they need the PRIOR session's sets, which
@@ -541,14 +542,14 @@ async function loadHistoryCardBody(card, { showSkeleton = true } = {}) {
         </div>
         <div class="history-ex__sets">
           ${g.sets.map((s) => `
-            <button class="history-ex__set${s.is_warmup ? ' history-ex__set--warmup' : ''}" data-edit-set="${s.id}">
+            <button class="history-ex__set${s.is_warmup ? ' history-ex__set--warmup' : ''}${s.drop_of ? ' history-ex__set--drop' : ''}" data-edit-set="${s.id}">
               <!-- Warm-ups were indistinguishable from working sets here: the
                    only difference was a missing 1RM figure, which reads as
                    absent data rather than "this one didn't count". They are
                    excluded from volume, PRs and progression, so a set list you
                    can't tell them apart in isn't one you can check your own
                    numbers against. -->
-              <span class="history-ex__set-n">${s.is_warmup ? 'Warm-up' : `Set ${s.set_number}`}</span>
+              <span class="history-ex__set-n">${s.is_warmup ? 'Warm-up' : s.drop_of ? '&#x21B3; Drop' : `Set ${s.set_number}`}</span>
               <span class="history-ex__set-w">${fmtSetWeight(s.weight, s.weight_unit, s.is_bodyweight, s.is_assisted)} × ${fmtReps(s.reps, s.reps_r, s.reps_l)}</span>
               ${s.is_new_pr ? `<span class="history-ex__set-pr" ${badgeAttrs('New PR', `New personal record: ${fmtSetWeight(s.weight, s.weight_unit, s.is_bodyweight, s.is_assisted)} × ${s.reps} reps.`)}>&#x1F3C6;</span>` : ''}
               ${s.improved_from_last ? `<span class="history-ex__set-pr" ${badgeAttrs('Improved from last time', improvedFromLastMsg(s.improved_from_last, s.is_bodyweight, s.is_assisted))}>&#x1F4C8;</span>` : ''}
@@ -558,7 +559,7 @@ async function loadHistoryCardBody(card, { showSkeleton = true } = {}) {
                    asking why you aren't progressing gave no sign of it. -->
               ${s.form_flag ? `<span class="history-ex__set-pr" ${badgeAttrs('Form broke down', 'You flagged this set for form. It still counts toward your volume, but it is ignored when deciding whether to add weight next time.')}>&#x26A0;&#xFE0F;</span>` : ''}
               ${showEquiv && !s.is_bodyweight && !s.is_assisted && weightEquiv(s.weight, s.weight_unit) ? `<span class="history-ex__set-aux">${weightEquiv(s.weight, s.weight_unit)}</span>` : ''}
-              ${!s.is_warmup && !s.is_bodyweight && !s.is_assisted && s.reps > 0 && s.weight > 0 ? `<span class="history-ex__set-aux">~${Math.round(e1RM(effectiveLoadKg(s, s, null), s.reps))}kg 1RM</span>` : ''}
+              ${!s.is_warmup && !s.drop_of && !s.is_bodyweight && !s.is_assisted && s.reps > 0 && s.weight > 0 ? `<span class="history-ex__set-aux">~${Math.round(e1RM(effectiveLoadKg(s, s, null), s.reps))}kg 1RM</span>` : ''}
               ${s.rir != null ? `<span class="history-ex__set-rpe">RIR ${s.rir}</span>` : ''}
               ${s.rpe != null ? `<span class="history-ex__set-rpe">@${s.rpe}</span>` : ''}
               ${s.notes ? `<span class="history-ex__set-note">${escapeHtml(s.notes)}</span>` : ''}
@@ -577,7 +578,7 @@ async function loadHistoryCardBody(card, { showSkeleton = true } = {}) {
 
     // Build template data from the grouped sets for "Save as template" button
     const templateExercises = [...grouped.values()].map((g) => {
-      const workingSets = g.sets.filter((s) => !s.is_warmup);
+      const workingSets = g.sets.filter((s) => !s.is_warmup && !s.drop_of);
       if (!workingSets.length) return null;
       const lastSet = workingSets[workingSets.length - 1];
       return {

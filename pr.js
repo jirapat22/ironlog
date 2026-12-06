@@ -9,7 +9,7 @@ function recomputePrsForExercise(profileId, exerciseId) {
   // time) — this rebuild must exclude them too, or editing/deleting ANY set
   // for the exercise resurrects a warmup as a "best" for its rep count.
   const repRows = db
-    .prepare('SELECT DISTINCT reps FROM sets WHERE profile_id = ? AND exercise_id = ? AND is_warmup = 0')
+    .prepare('SELECT DISTINCT reps FROM sets WHERE profile_id = ? AND exercise_id = ? AND is_warmup = 0 AND drop_of IS NULL')
     .all(profileId, exerciseId);
 
   // Assisted exercises log ASSISTANCE (more = easier), so "best" is the
@@ -27,7 +27,7 @@ function recomputePrsForExercise(profileId, exerciseId) {
   const best = db.prepare(`
     SELECT id, weight, weight_unit, logged_at
     FROM sets
-    WHERE profile_id = ? AND exercise_id = ? AND reps = ? AND is_warmup = 0
+    WHERE profile_id = ? AND exercise_id = ? AND reps = ? AND is_warmup = 0 AND drop_of IS NULL
     ORDER BY (CASE WHEN weight_unit = 'lbs' THEN weight * 0.45359237 ELSE weight END)
              * COALESCE(load_multiplier, ?) ${dir},
              logged_at ASC

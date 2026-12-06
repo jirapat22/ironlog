@@ -65,6 +65,7 @@ function setLine(s) {
   const wt = fmtSetWeight(s.weight, s.weight_unit, s.is_bodyweight, s.is_assisted);
   let str = `${wt} x ${s.reps}`;
   if (s.is_warmup) return `${str} (warmup)`;
+  if (s.drop_of) return `${str} (drop)`;
   // sets.rpe is vestigial — the live workout UI only ever writes rir, never
   // rpe (that column's only current writer is the per-ACTIVITY rpe field,
   // a different scale entirely). Old rows carry a leftover rpe, frequently
@@ -250,7 +251,7 @@ function buildFullExport(profileId) {
   const workouts = db
     .prepare('SELECT * FROM workouts WHERE profile_id = ? ORDER BY started_at DESC')
     .all(profileId);
-  const sets = db.prepare('SELECT * FROM sets WHERE profile_id = ? ORDER BY workout_id, set_number').all(profileId);
+  const sets = db.prepare('SELECT * FROM sets WHERE profile_id = ? ORDER BY workout_id, set_number, id').all(profileId);
   const setsByWorkout = {};
   for (const s of sets) {
     (setsByWorkout[s.workout_id] ||= []).push(s);

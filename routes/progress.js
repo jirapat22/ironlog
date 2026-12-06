@@ -30,7 +30,7 @@ router.get('/progress/:exerciseId', (req, res) => {
               w.started_at, w.id as workout_id
        FROM sets s
        JOIN workouts w ON w.id = s.workout_id
-       WHERE s.exercise_id = ? AND s.profile_id = ? AND s.is_warmup = 0
+       WHERE s.exercise_id = ? AND s.profile_id = ? AND s.is_warmup = 0 AND s.drop_of IS NULL
        ORDER BY s.logged_at ASC`
     )
     .all(exerciseId, req.profileId);
@@ -62,7 +62,7 @@ router.get('/volume/weekly', (req, res) => {
          strftime('%Y-%W', s.logged_at, ?) as week,
          e.muscle_group,
          SUM(CASE WHEN s.is_warmup = 0 THEN ${effectiveVolumeLoadKgSql('s', 'e', 'w')} * s.reps ELSE 0 END) as volume,
-         SUM(CASE WHEN s.is_warmup = 0 THEN 1 ELSE 0 END) as sets
+         SUM(CASE WHEN s.is_warmup = 0 AND s.drop_of IS NULL THEN 1 ELSE 0 END) as sets
        FROM sets s
        JOIN exercises e ON e.id = s.exercise_id
        JOIN workouts w ON w.id = s.workout_id

@@ -312,9 +312,12 @@ router.post('/', (req, res) => {
     };
     const insSet = db.prepare(
       `INSERT INTO sets
-         (profile_id, workout_id, exercise_id, set_number, weight, weight_unit, reps, reps_r, reps_l, rpe, rir, notes, is_warmup, logged_at, load_multiplier)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         (profile_id, workout_id, exercise_id, set_number, weight, weight_unit, reps, reps_r, reps_l, rpe, rir, notes, is_warmup, logged_at, load_multiplier, drop_of)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     );
+    // Backup set id -> new set id, so a drop set can point at its parent's NEW
+    // id (a drop is always logged after its parent, so the parent is already in).
+    const newSetId = new Map();
 
     for (const w of workouts) {
       const isActivity = w.kind === 'activity';
@@ -397,14 +400,16 @@ router.post('/', (req, res) => {
         if (!checked.ok) { skippedSetsInvalid++; continue; }
         const v = checked.values;
 
-        insSet.run(
+        const info = insSet.run(
           profileId, newWorkoutId, exId, v.set_number,
           v.weight, s.weight_unit, v.reps, s.reps_r ?? null, s.reps_l ?? null,
           v.rpe, v.rir, s.notes ?? null,
           s.is_warmup ? 1 : 0,
           s.logged_at,
-          s.load_multiplier ?? multiplierFor(exId)
+          s.load_multiplier ?? multiplierFor(exId),
+          s.drop_of != null ? (newSetId.get(s.drop_of) ?? null) : null
         );
+        if (s.id != null) newSetId.set(s.id, Number(info.lastInsertRowid));
         importedSets++;
         affectedExercises.add(exId);
       }

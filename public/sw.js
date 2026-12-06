@@ -1,4 +1,4 @@
-const VERSION = 'ironlog-v282';
+const VERSION = 'ironlog-v283';
 // Last-known API responses, kept OUT of the versioned shell cache on purpose:
 // wiping it on every deploy would mean the first launch after an update has
 // nothing to fall back on, which is exactly when you are least likely to have
@@ -19,6 +19,7 @@ const SHELL = [
   '/utils.js',
   '/audio.js',
   '/workout.js',
+  '/drops.js',
   '/programs.js',
   '/progress.js',
   '/history.js',
