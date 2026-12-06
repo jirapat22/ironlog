@@ -1,0 +1,105 @@
+'use strict';
+
+// Main gym flow, end to end at the API level (audit step 4, 06/12/2026).
+// What Pat does most: start a workout -> log sets -> see PRs -> finish ->
+// find it in History. Real in-memory SQLite + the real routes, like
+// idle-workout.test.js. A second profile checks one person can't log into
+// another's workout.
+
+process.env.DB_PATH = ':memory:';
+
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const express = require('express');
+const http = require('node:http');
+
+const { db, init } = require('./db');
+const accounts = require('./accounts');
+
+let server;
+let base;
+let pat;
+let other;
+let exId;
+
+// The fake auth: the x-profile header picks who is "logged in".
+async function call(method, path, body, profile = pat) {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'x-profile': String(profile) },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  let json = null;
+  try { json = await res.json(); } catch { /* empty body */ }
+  return { status: res.status, body: json };
+}
+
+before(async () => {
+  init();
+  pat = accounts.createProfile({ name: 'Flow', passcode: '1234', accent_color: '#e8643c' }).profile.id;
+  other = accounts.createProfile({ name: 'Other', passcode: '5678', accent_color: '#3c8ce8' }).profile.id;
+  exId = db.prepare('SELECT id FROM exercises ORDER BY id LIMIT 1').get().id;
+  const app = express();
+  app.use(express.json());
+  app.use((req, res, next) => { req.profileId = Number(req.get('x-profile')); next(); });
+  app.use('/api/workouts', require('./routes/workouts'));
+  app.use('/api/sets', require('./routes/sets'));
+  server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(() => server?.close());
+
+const set = (workout_id, n, weight, reps, extra = {}, profile = pat) =>
+  call('POST', '/api/sets', { workout_id, exercise_id: exId, set_number: n, weight, weight_unit: 'kg', reps, ...extra }, profile);
+
+test('start -> log sets -> PRs -> finish -> shows in History', async () => {
+  // Start: a fresh workout is open and offered back by /active.
+  const start = await call('POST', '/api/workouts', {});
+  assert.strictEqual(start.status, 201);
+  const wid = start.body.id;
+  assert.strictEqual(start.body.finished_at, null);
+  assert.strictEqual((await call('GET', '/api/workouts/active')).body?.id, wid);
+
+  // A warm-up never counts as a PR.
+  const warm = await set(wid, 1, 20, 10, { is_warmup: 1 });
+  assert.strictEqual(warm.status, 201);
+  assert.strictEqual(warm.body.is_new_pr, false);
+
+  // First real set on this exercise is a PR, a heavier one is too, a lighter one isn't.
+  assert.strictEqual((await set(wid, 2, 60, 8)).body.is_new_pr, true);
+  assert.strictEqual((await set(wid, 3, 70, 8)).body.is_new_pr, true);
+  assert.strictEqual((await set(wid, 4, 50, 8)).body.is_new_pr, false);
+
+  // Finish: closed, and no longer offered as the active workout.
+  const fin = await call('PATCH', `/api/workouts/${wid}/finish`);
+  assert.strictEqual(fin.status, 200);
+  assert.ok(fin.body.finished_at, 'finished_at set');
+  assert.ok(fin.body.finished_at >= fin.body.started_at, 'finish is not before start');
+  assert.strictEqual((await call('GET', '/api/workouts/active')).body, null);
+
+  // History lists it with every set; volume skips the warm-up (60*8 + 70*8 + 50*8).
+  const hist = await call('GET', '/api/workouts/history');
+  assert.strictEqual(hist.status, 200);
+  const row = hist.body.find((w) => w.id === wid);
+  assert.ok(row, 'finished workout is in History');
+  assert.strictEqual(row.total_sets, 4);
+  assert.strictEqual(Math.round(row.total_volume), 1440);
+});
+
+test('bad set input is refused with a clear 400, nothing saved', async () => {
+  const wid = (await call('POST', '/api/workouts', {})).body.id;
+  assert.strictEqual((await call('POST', '/api/sets', { workout_id: wid })).status, 400);
+  assert.strictEqual((await set(wid, 1, 60, 8, { weight_unit: 'stone' })).status, 400);
+  assert.strictEqual((await set(wid, 1, -5, 8)).status, 400);
+  assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM sets WHERE workout_id = ?').get(wid).n, 0);
+});
+
+test("one profile can't log into, finish or see another's workout", async () => {
+  const wid = (await call('POST', '/api/workouts', {})).body.id;
+  assert.strictEqual((await set(wid, 1, 60, 8, {}, other)).status, 404);
+  assert.strictEqual((await call('PATCH', `/api/workouts/${wid}/finish`, undefined, other)).status, 404);
+  assert.strictEqual((await call('GET', `/api/workouts/${wid}`, undefined, other)).status, 404);
+  assert.notStrictEqual((await call('GET', '/api/workouts/active', undefined, other)).body?.id, wid);
+});
