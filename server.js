@@ -23,6 +23,7 @@ const polarRouter = require('./routes/polar');
 const polar = require('./lib/polar');
 const { requireProfile, optionalProfile } = require('./auth');
 const { recordBugReport } = require('./lib/bugReports');
+const { nzDaysAgo } = require('./lib/nzDate');
 const { sweepExpiredSessions } = require('./accounts');
 
 init();
@@ -183,7 +184,7 @@ app.get('/api/orbit-summary', (req, res) => {
   ).get(workout.id);
 
   const finishedMs = new Date(workout.finished_at.replace(' ', 'T') + 'Z').getTime();
-  const daysAgo = Math.floor((Date.now() - finishedMs) / 86400000);
+  const daysAgo = nzDaysAgo(finishedMs); // NZ calendar days, not 24-hour blocks
   const agoStr = daysAgo === 0 ? 'today' : daysAgo === 1 ? 'yesterday' : `${daysAgo} days ago`;
   const setStr = topSet
     ? `${topSet.exercise_name} ${topSet.weight}${topSet.weight_unit}×${topSet.reps}`
