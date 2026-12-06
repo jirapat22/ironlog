@@ -68,10 +68,12 @@ app.use((req, res, next) => {
   next();
 });
 
-// 50mb covers years of workout history in a single import. This is a small
-// private multi-user app (a handful of trusted profiles), so payload-flood DoS
-// isn't a real concern here.
-app.use(express.json({ limit: '50mb' }));
+// Only a backup restore needs a big body: 50mb covers years of workout history.
+// Every other route (including the public login) gets 5mb, so nobody on the
+// internet can make the server parse 50mb before it even checks a session.
+// The first parser to run marks the body as read, so the second one skips it.
+app.use('/api/import', express.json({ limit: '50mb' }));
+app.use(express.json({ limit: '5mb' }));
 
 // Security headers. CSP locks scripts to same-origin (Chart.js is vendored
 // locally, no CDN). 'unsafe-inline' is needed only for style-src because the
