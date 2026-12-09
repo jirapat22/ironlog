@@ -94,6 +94,31 @@ function daySummary(profileId, date) {
 }
 
 
+// Monday (NZ) of the week a 'YYYY-MM-DD' falls in, Mon-Sun weeks like I.O.'s
+// Sunday check-in. Plain calendar maths on the date itself, no clock involved.
+function mondayOf(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const day = new Date(Date.UTC(y, m - 1, d));
+  const back = (day.getUTCDay() + 6) % 7; // Mon=0 ... Sun=6
+  return new Date(Date.UTC(y, m - 1, d - back)).toISOString().slice(0, 10);
+}
+
+// Finished STRENGTH sessions this NZ week (Mon 00:00 NZ until now), the number
+// Orbit's Goals planet compares with Pat's "3 gym sessions a week" target.
+// Activities (walks, climbing) and still-open workouts don't count, same as I.O.
+function weekSummary(profileId, today) {
+  const from = mondayOf(today);
+  const [start] = nzDayRangeSql(from);
+  const row = db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM workouts
+       WHERE profile_id = ? AND started_at >= ? AND finished_at IS NOT NULL
+         AND COALESCE(kind, 'strength') = 'strength'`
+    )
+    .get(profileId, start);
+  return { from, strength_sessions: row?.n ?? 0 };
+}
+
 // Most recent activity for a profile: last login, last finished workout, or
 // last bodyweight entry — whichever is newest. ISO string or null.
 function lastActive(profileId) {
@@ -129,7 +154,8 @@ router.get('/', (req, res) => {
       created_at: p.created_at ? p.created_at.replace(' ', 'T') + 'Z' : null,
       last_active: lastActive(p.id),
       today: daySummary(p.id, today),
-      yesterday: daySummary(p.id, yesterday)
+      yesterday: daySummary(p.id, yesterday),
+      week: weekSummary(p.id, today)
     }));
 
     // Open notes (ideas & bugs) — included so Orbit can track and resolve them.
@@ -206,3 +232,4 @@ router.get('/weekly-export', (req, res) => {
 });
 
 module.exports = router;
+module.exports.mondayOf = mondayOf; // for tests
