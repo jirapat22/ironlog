@@ -103,3 +103,23 @@ test("one profile can't log into, finish or see another's workout", async () => 
   assert.strictEqual((await call('GET', `/api/workouts/${wid}`, undefined, other)).status, 404);
   assert.notStrictEqual((await call('GET', '/api/workouts/active', undefined, other)).body?.id, wid);
 });
+
+// Log a past session (Pat 09/12/2026: back up to a week). The picker offers
+// today back to 7 days ago; the server must accept all of those, and still
+// refuse the future and anything older than its 8-day sanity bound.
+test('past session: 7 days back is accepted, future and 9 days back are refused', async () => {
+  // Same 'YYYY-MM-DD HH:MM:SS' UTC format the picker sends.
+  const utc = (ms) => new Date(ms).toISOString().slice(0, 19).replace('T', ' ');
+  const day = 24 * 60 * 60 * 1000;
+
+  const week = await call('POST', '/api/workouts', { started_at: utc(Date.now() - 7 * day) }, other);
+  assert.strictEqual(week.status, 201, 'a session 7 days ago can be logged');
+  await call('PATCH', `/api/workouts/${week.body.id}/finish`, undefined, other);
+
+  const old = await call('POST', '/api/workouts', { started_at: utc(Date.now() - 9 * day) }, other);
+  assert.strictEqual(old.status, 400);
+  assert.match(old.body.error, /7 days/);
+
+  const future = await call('POST', '/api/workouts', { started_at: utc(Date.now() + 2 * 60 * 60 * 1000) }, other);
+  assert.strictEqual(future.status, 400);
+});
