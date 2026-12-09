@@ -84,12 +84,13 @@ router.post('/activity', (req, res) => {
 // workout into a 12-minute one).
 const BACKDATED_AFTER_MS = 12 * 60 * 60 * 1000;
 
-// How far back a session may be dated. The picker offers today / yesterday /
-// 2 days ago; this bound is deliberately looser because the client sends a UTC
-// instant derived from ITS local calendar day — "2 days ago" at UTC+13 lands
-// further back in UTC than the same choice at UTC-11. The 2-day product rule
-// lives in the picker; this is the sanity bound behind it.
-const MAX_BACKDATE_MS = 3 * 24 * 60 * 60 * 1000;
+// How far back a session may be dated. The picker offers today back to 7 days
+// ago (Pat 09/12/2026: "make it be able to back date for a week"; it was 2 and
+// the picker already listed 7, so days 3-7 failed with an error). This bound is
+// one day looser than 7 because the client sends a UTC instant derived from ITS
+// local calendar day: "7 days ago" at UTC+13 lands further back in UTC. The
+// 7-day product rule lives in the picker; this is the sanity bound behind it.
+const MAX_BACKDATE_MS = 8 * 24 * 60 * 60 * 1000;
 
 // Accepts 'YYYY-MM-DD HH:MM:SS' (or the same with a T), interpreted as UTC —
 // the format every other timestamp in this schema uses. Returns
@@ -115,7 +116,7 @@ function parseWorkoutDate(raw) {
   const now = Date.now();
   // A minute of slack absorbs clock skew between phone and server.
   if (ms > now + 60000) return { ok: false, error: 'a workout cannot be dated in the future' };
-  if (ms < now - MAX_BACKDATE_MS) return { ok: false, error: 'a workout can only be backdated up to 2 days' };
+  if (ms < now - MAX_BACKDATE_MS) return { ok: false, error: 'a workout can only be backdated up to 7 days' };
   return { ok: true, value: s, ms };
 }
 

@@ -910,7 +910,7 @@ async function confirmWeightModeFix(exerciseName, newMode) {
 }
 
 // Day chooser for logging (or re-dating) a session that happened earlier.
-// Offers only the window the server accepts: today, yesterday, 2 days ago.
+// Offers only the window the server accepts: today back to 7 days ago.
 //
 // Resolves to a 'YYYY-MM-DD HH:MM:SS' UTC string carrying the CURRENT local
 // time-of-day on the chosen LOCAL date. Two reasons it isn't local midnight:
