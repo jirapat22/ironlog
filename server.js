@@ -22,7 +22,7 @@ const bugReportRouter = require('./routes/bugReport');
 const polarRouter = require('./routes/polar');
 const polar = require('./lib/polar');
 const { requireProfile, optionalProfile } = require('./auth');
-const { recordBugReport } = require('./lib/bugReports');
+const { recordBugReport, resendUnsent } = require('./lib/bugReports');
 const { nzDaysAgo } = require('./lib/nzDate');
 const { sweepExpiredSessions } = require('./accounts');
 
@@ -42,6 +42,9 @@ setInterval(sweepExpiredSessions, 60 * 60 * 1000);
 // Polar only keeps 30 days, so an hourly copy never misses one.
 setTimeout(() => polar.syncAll(), 60_000);
 setInterval(() => polar.syncAll(), 60 * 60 * 1000);
+// Bug reports / notes Orbit didn't confirm: try again every hour (and 2 min after boot).
+setTimeout(() => resendUnsent().catch(() => {}), 120_000);
+setInterval(() => resendUnsent().catch(() => {}), 60 * 60 * 1000);
 
 const app = express();
 // Railway terminates TLS at a single proxy hop in front of us. Trust exactly
