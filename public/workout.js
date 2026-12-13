@@ -1157,9 +1157,11 @@ async function renderHomeNextUp() {
         <div class="home-next__day">${escapeHtml(next.day_label)}</div>
         <div class="home-next__meta">${escapeHtml(next.program_name)} &middot; ${next.last_trained_at ? `last trained ${humanAgo(next.last_trained_at)}` : 'not run yet'}</div>
         <div class="home-next__ex" id="home-next-ex"></div>
+        <div class="home-next__ready" id="home-next-ready" hidden></div>
         <button class="btn btn--primary btn--block" data-start-next-day="${next.day_id}">Start workout</button>
       </div>`;
     renderHomeNextExercises(next.day_id);
+    renderHomeReadiness();
   }
 
   const lastEl = document.getElementById('home-last');
@@ -1193,6 +1195,20 @@ async function renderHomeNextExercises(dayId) {
   el.textContent = day.exercises
     .map((x) => `${x.name} ${x.target_sets}\u00d7${x.target_reps}`)
     .join(' \u00b7 ');
+}
+
+// Readiness line under "Next up" (North Star Stage 1, 14/12/2026): only on a
+// morning when the Polar watch says last night was clearly worse than usual
+// (lib/readiness.js, same rule as I.O.'s morning brief). Same plan, less
+// volume. Nothing shows on a normal day, with no watch, or if the call fails.
+async function renderHomeReadiness() {
+  let r;
+  try { r = await API.polarReadiness(); } catch { return; }
+  const el = document.getElementById('home-next-ready');
+  if (!el || !el.isConnected || !r?.lighter || !r.reasons?.length) return;
+  el.innerHTML = `<strong>&#x1F50B; Go a bit lighter today:</strong> ${escapeHtml(r.reasons.join(', '))}. `
+    + 'Same plan, drop the last set of each lift and stop 2 reps short.';
+  el.hidden = false;
 }
 
 // "This week" card on the Workout home: kg lifted so far this week against

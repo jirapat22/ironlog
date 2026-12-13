@@ -4626,6 +4626,18 @@ body.keyboard-open .update-banner {
 .home-next__ex:empty {
   margin: 0 0 16px;
 }
+/* Rough-night readiness hint (only shown when Polar says go lighter). */
+.home-next__ready {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text);
+  border-left: 3px solid var(--warn, #ffb347);
+  padding: 6px 10px;
+  margin: 0 0 16px;
+}
+.home-next__ready strong {
+  color: var(--warn, #ffb347);
+}
 
 /* One row inside a list card: icon tile, title + subline, value on the right. */
 .home-row {

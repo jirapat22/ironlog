@@ -8,6 +8,7 @@
 const crypto = require('crypto');
 const express = require('express');
 const polar = require('../lib/polar');
+const readiness = require('../lib/readiness');
 
 const router = express.Router();
 
@@ -31,6 +32,12 @@ router.get('/status', (req, res) => {
     last_sync_at: l?.last_sync_at || null,
     last_error: l?.last_error || null
   });
+});
+
+// "Go a bit lighter today?" from last night's sleep / HRV / resting HR vs this
+// profile's usual (lib/readiness.js). The Workout home shows it on a rough night.
+router.get('/readiness', (req, res) => {
+  res.json(readiness.forProfile(req.profileId));
 });
 
 // The app then sends the browser to this URL (Polar's "Allow Ironlog?" page).

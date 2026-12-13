@@ -203,6 +203,7 @@ const API = {
 
   // ---- Polar watch ----
   polarStatus: () => api('/api/polar/status'),
+  polarReadiness: () => api('/api/polar/readiness'),
   polarConnect: () => api('/api/polar/connect', { method: 'POST' }),
   polarSync: () => api('/api/polar/sync', { method: 'POST' }),
   polarDisconnect: () => api('/api/polar', { method: 'DELETE' }),
