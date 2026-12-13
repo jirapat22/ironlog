@@ -196,3 +196,18 @@ test('restoring a backup brings the sessions back, once, and skips junk rows', a
   const days = db.prepare('SELECT date, sleep_s, hrv_ms FROM polar_daily WHERE profile_id = ?').all(other);
   assert.deepStrictEqual(days.map((d) => ({ ...d })), [{ date: '2026-11-02', sleep_s: 24600, hrv_ms: 61 }]);
 });
+
+test('sleep keeps the bed and wake time as the watch\'s local wall clock (14/12/2026)', () => {
+  const row = polar.fromSleep({ date: '2026-12-14', light_sleep: 'PT5H', deep_sleep: 'PT1H', rem_sleep: 'PT1H',
+                                sleep_start_time: '2026-12-13T23:41:07.000+13:00', sleep_end_time: '2026-12-14T06:52:30+13:00' });
+  assert.strictEqual(row.bed_at, '2026-12-13T23:41');
+  assert.strictEqual(row.woke_at, '2026-12-14T06:52');
+  // Missing or junk times stay empty instead of breaking the night.
+  const bare = polar.fromSleep({ date: '2026-12-14', sleep_start_time: 'last night' });
+  assert.strictEqual(bare.bed_at, null);
+  assert.strictEqual(bare.woke_at, null);
+  // Saved alongside the other night numbers, and a later recharge-only row doesn't blank them.
+  polar.saveDaily(pat, [row, { date: '2026-12-14', hrv_ms: 40 }]);
+  const saved = db.prepare('SELECT bed_at, woke_at, hrv_ms FROM polar_daily WHERE profile_id = ? AND date = ?').get(pat, '2026-12-14');
+  assert.deepStrictEqual({ ...saved }, { bed_at: '2026-12-13T23:41', woke_at: '2026-12-14T06:52', hrv_ms: 40 });
+});

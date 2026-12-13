@@ -365,7 +365,11 @@ function init() {
     // seconds. Filled by the hourly Polar sync, read by I.O. for steps.
     ['polar_daily', 'steps INTEGER'],
     ['polar_daily', 'active_kcal REAL'],
-    ['polar_daily', 'active_s INTEGER']
+    ['polar_daily', 'active_s INTEGER'],
+    // Bed and wake time of the night (14/12/2026), the watch's own local wall
+    // clock as "YYYY-MM-DDTHH:MM", for I.O.'s "what time did I go to bed?".
+    ['polar_daily', 'bed_at TEXT'],
+    ['polar_daily', 'woke_at TEXT']
   ]) {
     const column = def.split(' ')[0];
     if (!columnExists(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);

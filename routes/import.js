@@ -5,7 +5,7 @@ const { validateSetNumerics } = require('../lib/setBounds');
 const { cleanActivityFields } = require('../lib/activityFields');
 const { parseSettingsBag, writeSettings } = require('./settings');
 const { reportHandled } = require('../lib/bugReports');
-const { saveSessions, saveDaily, DAILY_COLS } = require('../lib/polar');
+const { saveSessions, saveDaily, DAILY_COLS, wallClock } = require('../lib/polar');
 
 const router = express.Router();
 // Body parser size is set globally in server.js — no inline override needed.
@@ -507,6 +507,7 @@ router.post('/', (req, res) => {
       const row = { date: d.date };
       for (const c of DAILY_COLS) {
         if (c === 'load_status') row[c] = typeof d[c] === 'string' ? d[c].slice(0, 40) : null;
+        else if (c === 'bed_at' || c === 'woke_at') row[c] = wallClock(d[c]);
         else row[c] = Number.isFinite(d[c]) ? d[c] : null;
       }
       return row;
