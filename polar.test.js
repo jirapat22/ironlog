@@ -87,6 +87,11 @@ test('connect swaps the code, registers the user, then sync saves sessions', asy
       return Response.json({ recharges: [{ date: '2026-11-02', nightly_recharge_status: 4, ans_charge: 2.5,
                                            heart_rate_avg: 52, heart_rate_variability_avg: 61, breathing_rate_avg: 14.1 }] });
     }
+    if (String(url).endsWith('/users/activities')) {
+      return Response.json([{ start_time: '2026-11-02T00:00:00', end_time: '2026-11-02T23:59:59', active_duration: 'PT2H51M27S',
+                              calories: 2329, active_calories: 428, steps: 9496 },
+                            { start_time: 'garbage', steps: 5 }]);
+    }
     return new Response(null, { status: 500 });               // cardio load: watch doesn't do it → skipped, not fatal
   };
   await polar.connect(pat, 'one-time-code');
@@ -101,6 +106,8 @@ test('connect swaps the code, registers the user, then sync saves sessions', asy
   const day = db.prepare('SELECT * FROM polar_daily WHERE profile_id = ? AND date = ?').get(pat, '2026-11-02');
   assert.deepStrictEqual([day.sleep_s, day.deep_s, day.sleep_score, day.rest_hr, day.hrv_ms, day.cardio_load],
                          [24600, 4800, 78, 52, 61, null]);
+  // Daily activity joins the same row (steps, active kcal, active seconds)
+  assert.deepStrictEqual([day.steps, day.active_kcal, day.active_s], [9496, 428, 10287]);
   assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM polar_sessions WHERE profile_id = ?').get(pat).n, 1);
   assert.ok(polar.link(pat).last_sync_at);
 });
@@ -137,6 +144,15 @@ test('day parsers keep only real dates and skip "not available" load days', () =
   assert.deepStrictEqual(polar.fromCardio({ date: '2026-11-02', cardio_load_status: 'MAINTAINING', cardio_load: 40.5,
                                             strain: 45, tolerance: 50, cardio_load_ratio: 0.9 }),
                          { date: '2026-11-02', cardio_load: 40.5, strain: 45, tolerance: 50, load_ratio: 0.9, load_status: 'MAINTAINING' });
+});
+
+test('activity parser keeps day totals, skips empty or dateless days', () => {
+  assert.strictEqual(polar.fromActivity({ start_time: 'nope', steps: 100 }), null);
+  assert.strictEqual(polar.fromActivity({ start_time: '2026-11-03T00:00:00' }), null);   // watch off: no numbers
+  assert.deepStrictEqual(polar.fromActivity({ start_time: '2026-11-03T00:00:00', steps: 0, active_calories: 12.5 }),
+                         { date: '2026-11-03', steps: 0, active_kcal: 12.5, active_s: null });
+  assert.deepStrictEqual(polar.fromActivity({ date: '2026-11-04', steps: '7000', active_duration: 'PT45M' }),
+                         { date: '2026-11-04', steps: 7000, active_kcal: null, active_s: 2700 });
 });
 
 test('the backup carries the sessions but never the token', () => {

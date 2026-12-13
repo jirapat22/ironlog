@@ -360,7 +360,12 @@ function init() {
     // "last time" comparisons stay within the same context: a light home set is
     // compared to the last HOME session of that exercise, a gym set to the last
     // GYM session, instead of mixing the two (Pat 01/12/2026). Default 0 = gym.
-    ['programs', 'is_home INTEGER NOT NULL DEFAULT 0']
+    ['programs', 'is_home INTEGER NOT NULL DEFAULT 0'],
+    // Polar daily activity totals (13/12/2026): steps, active kcal, active
+    // seconds. Filled by the hourly Polar sync, read by I.O. for steps.
+    ['polar_daily', 'steps INTEGER'],
+    ['polar_daily', 'active_kcal REAL'],
+    ['polar_daily', 'active_s INTEGER']
   ]) {
     const column = def.split(' ')[0];
     if (!columnExists(table, column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${def}`);
