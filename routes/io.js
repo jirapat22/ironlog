@@ -14,7 +14,7 @@ const { db } = require('../db');
 const { weeklySummary } = require('../lib/weekly');
 const { nzYmd } = require('../lib/nzDate');
 const { buildProfilePayload } = require('./plated');
-const { nextUp } = require('../lib/nextUp');
+const { nextUp, nextUpDetail } = require('../lib/nextUp');
 
 const router = express.Router();
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -88,9 +88,14 @@ router.get('/coach', (req, res) => {
 // GET /api/io/next-up: the last finished session and the next program day in
 // rotation, the same as the Workout home's "Next up" card (lib/nextUp.js). I.O.
 // answers "I'm heading to the gym" from this in code, instead of a minute on the coach AI.
+// Also `rotation` (day labels in order, starting at the next day) and `exercises`
+// (the next day's planned exercises), for "when's leg day?" / "what's next?".
 router.get('/next-up', (req, res) => {
   try {
-    res.json(nextUp(req.profileId));
+    // Plus the split in order from the next day and that day's exercises
+    // (I.O.'s "when's leg day?" / "what exercises are next?"). Read-only.
+    const out = nextUp(req.profileId);
+    res.json({ ...out, ...nextUpDetail(out.next) });
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'internal server error' });

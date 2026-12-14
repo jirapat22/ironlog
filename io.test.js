@@ -105,4 +105,20 @@ test('next-up: the key is required, and it is the pinned profile\'s next program
   assert.strictEqual(body.last.day_label, 'Upper A');
   assert.strictEqual(body.next.day_label, 'Lower A');
   assert.strictEqual(body.next.program_name, 'Upper Lower');
+  // The split from the next day, wrapping round, and the next day's exercises in order
+  assert.deepStrictEqual(body.rotation, ['Lower A', 'Upper A']);
+  assert.deepStrictEqual(body.exercises, []);
+});
+
+test('next-up: the next day\'s exercises come in their planned order', async () => {
+  const lower = (await get('/api/io/next-up')).body.next.day_id;   // the seed data has its own 'Lower A'
+  const ex = (name) => Number(db.prepare("INSERT INTO exercises (name, muscle_group) VALUES (?, 'legs')").run(name).lastInsertRowid);
+  const squat = ex('IO Test Squat');
+  const rdl = ex('IO Test RDL');
+  db.prepare('INSERT INTO program_day_exercises (program_day_id, exercise_id, target_sets, target_reps, order_index) VALUES (?, ?, 3, 8, 2)').run(lower, rdl);
+  db.prepare('INSERT INTO program_day_exercises (program_day_id, exercise_id, target_sets, target_reps, order_index) VALUES (?, ?, 4, 6, 1)').run(lower, squat);
+  const { body } = await get('/api/io/next-up');
+  assert.deepStrictEqual(body.exercises.map((e) => e.name), ['IO Test Squat', 'IO Test RDL']);
+  assert.strictEqual(body.exercises[0].target_sets, 4);
+  assert.strictEqual(body.exercises[0].target_reps, 6);
 });
