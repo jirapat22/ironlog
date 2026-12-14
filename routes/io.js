@@ -14,6 +14,7 @@ const { db } = require('../db');
 const { weeklySummary } = require('../lib/weekly');
 const { nzYmd } = require('../lib/nzDate');
 const { buildProfilePayload } = require('./plated');
+const { nextUp } = require('../lib/nextUp');
 
 const router = express.Router();
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
@@ -78,6 +79,18 @@ router.get('/coach', (req, res) => {
         .map(({ profile_id, ...d }) => d)
     };
     res.json({ weeks: summaries, bodyweights, profile, polar });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: 'internal server error' });
+  }
+});
+
+// GET /api/io/next-up: the last finished session and the next program day in
+// rotation, the same as the Workout home's "Next up" card (lib/nextUp.js). I.O.
+// answers "I'm heading to the gym" from this in code, instead of a minute on the coach AI.
+router.get('/next-up', (req, res) => {
+  try {
+    res.json(nextUp(req.profileId));
   } catch (err) {
     console.error(err);
     res.status(500).json({ error: 'internal server error' });

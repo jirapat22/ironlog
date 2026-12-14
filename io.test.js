@@ -89,3 +89,20 @@ test("polar daily rows use the NZ day: this morning's sleep is in when `to` is n
   const days = end.body.polar.daily.map((d) => d.date);
   assert.ok(days.includes('2026-12-05') && !days.includes('2026-12-06'));
 });
+
+test('next-up: the key is required, and it is the pinned profile\'s next program day in rotation', async () => {
+  assert.strictEqual((await get('/api/io/next-up', null)).status, 401);
+  const prog = Number(db.prepare("INSERT INTO programs (profile_id, name) VALUES (?, 'Upper Lower')").run(pat).lastInsertRowid);
+  const upper = Number(db.prepare("INSERT INTO program_days (program_id, day_label, day_order) VALUES (?, 'Upper A', 1)").run(prog).lastInsertRowid);
+  db.prepare("INSERT INTO program_days (program_id, day_label, day_order) VALUES (?, 'Lower A', 2)").run(prog);
+  db.prepare(`INSERT INTO workouts (profile_id, started_at, finished_at, kind, program_day_id)
+              VALUES (?, '2026-12-10 06:00:00', '2026-12-10 07:00:00', 'strength', ?)`).run(pat, upper);
+  // Another profile's later session must not move Pat's rotation
+  db.prepare(`INSERT INTO workouts (profile_id, started_at, finished_at, kind)
+              VALUES (?, '2026-12-12 06:00:00', '2026-12-12 07:00:00', 'strength')`).run(other);
+  const { status, body } = await get('/api/io/next-up');
+  assert.strictEqual(status, 200);
+  assert.strictEqual(body.last.day_label, 'Upper A');
+  assert.strictEqual(body.next.day_label, 'Lower A');
+  assert.strictEqual(body.next.program_name, 'Upper Lower');
+});
