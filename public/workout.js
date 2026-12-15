@@ -2444,13 +2444,23 @@ function wireWorkoutView() {
   };
 
   root.onfocusin = (e) => {
-    const input = e.target.closest('.num-input__field');
+    const input = e.target.closest('.num-input__field, [data-note], [data-reps-r], [data-reps-l]');
     if (!input) return;
     const row = input.closest('.set-row');
     if (!row || !row.classList.contains('done')) return;
     row.classList.add('editing');
   };
   root.onfocusout = (e) => {
+    // A note or L/R reps typed on a set that's ALREADY ticked used to wait for a second ✓ tap that
+    // nothing asked for, so it never reached the server and never showed up next session (Pat's bug
+    // report 14/12: "Note on L and R never show the following day"). Now leaving the note/sides
+    // saves it, the same way the ✓ would.
+    const extras = e.target.closest('[data-note], [data-reps-r], [data-reps-l]');
+    if (extras) {
+      const row = extras.closest('.set-row');
+      if (row?.dataset.setId && !(e.relatedTarget && row.contains(e.relatedTarget))) saveLoggedExtras(row);
+      return;
+    }
     const input = e.target.closest('.num-input__field');
     if (!input) return;
     const row = input.closest('.set-row');
@@ -2623,6 +2633,25 @@ function refreshProgressionHint(exId) {
   // bringing it back. A class instead of a removal also means it returns by
   // itself if you type the recommended weight after all.
   hintEl.classList.toggle('prog-hint--superseded', !stillMatches);
+}
+
+// The note / per-side reps on a logged row differ from what the server has? Save them through the
+// normal ✓ path (validation, offline queue, "Updated" toast). One side filled and the other empty is
+// left as a draft with the ✓ showing "↑", since confirmSet would refuse it anyway.
+function saveLoggedExtras(row) {
+  const logged = workoutState?.loggedSets?.find((s) => s.id === Number(row.dataset.setId));
+  if (!logged) return;
+  const note = row.querySelector('[data-note]')?.value?.trim() || null;
+  const r = row.querySelector('[data-reps-r]')?.value?.trim() || '';
+  const l = row.querySelector('[data-reps-l]')?.value?.trim() || '';
+  const same = (a, b) => String(a ?? '') === String(b ?? '');
+  if (same(note, logged.notes) && same(r, logged.reps_r) && same(l, logged.reps_l)) {
+    setTimeout(() => row.classList.remove('editing'), 200);   // nothing changed: the ✓ goes back to normal
+    return;
+  }
+  if (!r !== !l) { row.classList.add('editing'); return; }
+  delete row.dataset.justConfirmed;   // never let this save turn the next ✓ tap into an undo
+  confirmSet(row);
 }
 
 async function confirmSet(row) {

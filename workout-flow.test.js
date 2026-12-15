@@ -123,3 +123,25 @@ test('past session: 7 days back is accepted, future and 9 days back are refused'
   const future = await call('POST', '/api/workouts', { started_at: utc(Date.now() + 2 * 60 * 60 * 1000) }, other);
   assert.strictEqual(future.status, 400);
 });
+
+// Pat's bug report 14/12/2026: "Note on L and R never show the following day".
+// The app now saves a note / per-side reps typed on an already-ticked set by
+// PATCHing it (same as a second ✓ tap). Lock in that such an edit is what the
+// next session's "last time" (last-by-exercise) hands back.
+test('a note + L/R added to a logged set show up as last time next session', async () => {
+  // its own exercise, so the other tests' workouts (finished in the same second) can't be "last time"
+  const ex2 = db.prepare('SELECT id FROM exercises WHERE id != ? ORDER BY id LIMIT 1').get(exId).id;
+  const w1 = (await call('POST', '/api/workouts', {})).body.id;
+  const s1 = await call('POST', '/api/sets', { workout_id: w1, exercise_id: ex2, set_number: 1, weight: 12, weight_unit: 'kg', reps: 8 });
+  assert.strictEqual(s1.status, 201);
+  const patch = await call('PATCH', `/api/sets/${s1.body.id}`,
+    { weight: 12, weight_unit: 'kg', reps: 8, reps_l: 8, reps_r: 10, rir: null, notes: 'L weaker, slow down' });
+  assert.strictEqual(patch.status, 200);
+  await call('PATCH', `/api/workouts/${w1}/finish`);
+
+  const last = await call('POST', '/api/workouts/last-by-exercise', { exercise_ids: [ex2] });
+  const prev = last.body[ex2].find((s) => s.set_number === 1);
+  assert.strictEqual(prev.notes, 'L weaker, slow down');
+  assert.strictEqual(prev.reps_l, 8);
+  assert.strictEqual(prev.reps_r, 10);
+});
