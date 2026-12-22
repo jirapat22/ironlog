@@ -2458,7 +2458,13 @@ function wireWorkoutView() {
     const extras = e.target.closest('[data-note], [data-reps-r], [data-reps-l]');
     if (extras) {
       const row = extras.closest('.set-row');
-      if (row?.dataset.setId && !(e.relatedTarget && row.contains(e.relatedTarget))) saveLoggedExtras(row);
+      // Wait only when focus moves to ANOTHER note/L/R box in this row (or its ✓, which saves by itself).
+      // Any other button in the row (note toggle, +/-, RIR) used to count as "still editing" too, and on
+      // Chrome/Android a tapped button takes focus, so the note was never saved (bug hunt 22/12/2026).
+      const next = e.relatedTarget;
+      const stillEditing = next && row?.contains(next) &&
+        next.closest('[data-note], [data-reps-r], [data-reps-l], [data-confirm]');
+      if (row?.dataset.setId && !stillEditing) saveLoggedExtras(row);
       return;
     }
     const input = e.target.closest('.num-input__field');

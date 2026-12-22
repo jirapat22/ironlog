@@ -145,3 +145,13 @@ test('a note + L/R added to a logged set show up as last time next session', asy
   assert.strictEqual(prev.reps_l, 8);
   assert.strictEqual(prev.reps_r, 10);
 });
+
+// Bug hunt 22/12/2026: leaving a note on a ticked set skipped the save whenever focus went to ANY element in the
+// same row (note toggle, +/-, RIR pill), and Chrome/Android focuses tapped buttons, so the note was lost again.
+// Only another note/L/R box or the ✓ may delay the save. (Browsers can't run in the overnight sandbox, so this
+// checks the rule in the source.)
+test('leaving a note waits only for another note/L/R box or the tick, not any button in the row', () => {
+  const src = require('fs').readFileSync(require('path').join(__dirname, 'public/workout.js'), 'utf8');
+  assert.ok(!src.includes('!(e.relatedTarget && row.contains(e.relatedTarget))'), 'old any-element rule is back');
+  assert.match(src, /next\.closest\('\[data-note\], \[data-reps-r\], \[data-reps-l\], \[data-confirm\]'\)/);
+});
