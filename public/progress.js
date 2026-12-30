@@ -398,7 +398,8 @@ async function renderMuscleFrequency() {
         // Untagged "whole muscle" work counts toward group recency above but
         // gets no row of its own — it's noise in the breakdown.
         if (sub === g) return '';
-        if (days == null || days >= 7) stale.push(sub);
+        // A bare "long head" doesn't say which muscle, so name the group.
+        if (days == null || days >= 7) stale.push(/^(long|short|lateral) head$/.test(sub) ? `${g} ${sub}` : sub);
         const label = days == null ? 'Never' : days === 0 ? 'Today' : days === 1 ? 'Yesterday' : `${days}d ago`;
         const color = freqColor(days);
         return `
@@ -1590,7 +1591,7 @@ function renderBwChart(rows) {
     options: {
       responsive: true, maintainAspectRatio: false,
       plugins: { legend: { display: false }, tooltip: { callbacks: { label: (ctx) => `${ctx.parsed.y} kg` } } },
-      scales: { x: d, y: { ...d, beginAtZero: false } }
+      scales: { x: dateAxis(d), y: { ...d, beginAtZero: false } }
     }
   });
 }

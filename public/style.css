@@ -1506,6 +1506,14 @@ body.keyboard-open .update-banner {
   color: var(--accent);
 }
 
+/* Bigger hit area without moving layout (as .rpe-btn does): these are tapped mid-set. */
+.unit-toggle--inline, .set-row .rest-timer, .set-row__note-toggle { position: relative; }
+.unit-toggle--inline::before, .set-row .rest-timer::before, .set-row__note-toggle::before {
+  content: '';
+  position: absolute;
+  inset: -8px -4px;
+}
+
 /* The ⚠️ glyph is a fixed-color emoji — CSS `color` has no visible effect on
    it, so on/off used to differ only by a subtle opacity change (0.75 vs 1),
    which read as "not obviously clickable, can't tell if it's on." A solid
@@ -2475,10 +2483,8 @@ body.keyboard-open .update-banner {
 }
 
 .set-row__weight-eq {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
+  /* Wraps rather than clips: "= 129 kg tot..." hid the figure the line exists for. */
+  font-size: 11px;
   color: var(--text-dim);
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -3559,7 +3565,7 @@ body.keyboard-open .update-banner {
 }
 
 .cal-stat__lbl {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-dim);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -3607,7 +3613,7 @@ body.keyboard-open .update-banner {
 }
 
 .cal-month-name {
-  font-size: 10px;
+  font-size: 11px;
   color: var(--text-dim);
   height: 14px;
   line-height: 14px;
@@ -4158,7 +4164,7 @@ body.keyboard-open .update-banner {
   background: color-mix(in srgb, var(--mg) 15%, transparent);
   border: 1px solid color-mix(in srgb, var(--mg) 32%, transparent);
   color: var(--mg);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
